@@ -1,0 +1,78 @@
+name: Sync upstream skills
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Every Monday at 02:00 UTC.
+    - cron: "0 2 * * 1"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    name: Sync ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: OpenSpec
+            prefix: OpenSpec
+            repository: https://github.com/Fission-AI/OpenSpec.git
+            branch: main
+          - name: mattpocock/skills
+            prefix: mattpocock
+            repository: https://github.com/mattpocock/skills.git
+            branch: main
+    concurrency:
+      group: sync-upstream-${{ matrix.prefix }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Merge upstream and create pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREFIX: ${{ matrix.prefix }}
+          UPSTREAM_REPOSITORY: ${{ matrix.repository }}
+          UPSTREAM_BRANCH: ${{ matrix.branch }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          branch="bot/sync-${PREFIX}-$(date +%Y%m%d-%H%M%S)"
+          git checkout -b "$branch"
+
+          if ! git subtree pull \
+            --prefix="$PREFIX" \
+            "$UPSTREAM_REPOSITORY" \
+            "$UPSTREAM_BRANCH" \
+            --squash \
+            --message="chore(upstream): sync ${PREFIX}"; then
+            git status
+            echo "::error::Merge conflicts in ${PREFIX} require manual resolution."
+            exit 1
+          fi
+
+          if git diff --quiet main HEAD -- "$PREFIX"; then
+            echo "No upstream content changes for ${PREFIX}."
+            exit 0
+          fi
+
+          git push -u origin "$branch"
+
+          gh pr create \
+            --base main \
+            --head "$branch" \
+            --title "chore(upstream): sync ${PREFIX}" \
+            --body "Automated sync from ${UPSTREAM_REPOSITORY} (${UPSTREAM_BRANCH}). Review upstream changes and local customizations before merging."
