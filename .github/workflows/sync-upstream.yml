@@ -71,8 +71,33 @@ jobs:
 
           git push -u origin "$branch"
 
+          body_file="$(mktemp)"
+          trap 'rm -f "$body_file"' EXIT
+          {
+            echo "Automated sync from ${UPSTREAM_REPOSITORY} (${UPSTREAM_BRANCH})."
+            echo
+            echo "## Subtree merge metadata"
+            echo
+            echo '```text'
+            git log -1 --format=%B
+            echo '```'
+            echo
+            echo "## Changed files"
+            echo
+            echo '```text'
+            git diff --name-status main HEAD -- "$PREFIX"
+            echo '```'
+            echo
+            echo "## Review checklist"
+            echo
+            echo "- Review upstream behavior changes and local customizations."
+            echo "- Check CUSTOMIZATIONS.md for behavior that must be preserved."
+            echo "- Run checks relevant to the changed files."
+            echo "- Do not merge automatically when conflicts or unresolved behavior changes remain."
+          } > "$body_file"
+
           gh pr create \
             --base main \
             --head "$branch" \
             --title "chore(upstream): sync ${PREFIX}" \
-            --body "Automated sync from ${UPSTREAM_REPOSITORY} (${UPSTREAM_BRANCH}). Review upstream changes and local customizations before merging."
+            --body-file "$body_file"
