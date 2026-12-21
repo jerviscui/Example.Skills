@@ -37,6 +37,7 @@ Your agent runs most of these during the workflow.
 | [`openspec templates`](#openspec-templates) | Resolved template paths for a schema's artifacts. |
 | [`openspec schemas`](#openspec-schemas) | List available workflow schemas. |
 | [`openspec schema`](#openspec-schema) | Inspect, fork, or create a schema (experimental). |
+| [`openspec preset`](#openspec-preset) | Link presets to a project. |
 
 **Multi-repo (beta)**
 
@@ -105,15 +106,25 @@ Running init from a subdirectory exits 1 and tells you to run it from the reposi
 
 | Flag | Effect |
 |---|---|
-| `--tools <tools>` | Comma-separated tool ids, `all`, or `none`. Skips the picker. Ids are listed in [Supported tools](supported-tools.md). |
+| `--tools <tools>` | Comma-separated [tool ids](supported-tools.md), `all`, or `none`. Skips prompts. Without `--force`, init exits 1 if it would discard global skill edits. |
 | `--language <language>` | Add a language instruction to a new project config. Rejected when the repo's `store:` line points to an external store. |
-| `--force` | Remove files from older OpenSpec layouts without asking. Interactive runs otherwise confirm the cleanup first. |
+| `--force` | Clean up legacy files and discard affected global skill edits without asking. |
 | `--profile <profile>` | Override the global config profile for this run: `core` (the standard workflow set) or `custom` (the workflows saved in global config). |
 | `--no-animation` | Show a static welcome screen instead of the animated one. |
 | `--copilot-cloud`, `--no-copilot-cloud` | Write, or don't write, the files GitHub's hosted Copilot agent needs. They need the skills in the project. See [GitHub Copilot](supported-tools.md#github-copilot). |
 | `--scope <scope>` | Install skills for this machine (`global`) or commit them with the repo (`project`). |
 
-Without `--scope`, existing repo skills stay in the project. `--scope global` in such a repo installs the skills on your machine and removes the repo copies without asking. For new setups, `--scope` takes precedence over `OPENSPEC_SKILLS_SCOPE`, then the machine’s `skillsScope` setting. The default is global unless a requested tool needs project scope or you request hosted Copilot.
+Existing projects with their own skills keep them unless you specify `--scope global`.
+
+When switching to global skills, OpenSpec installs them before removing the copies in your project.
+
+For new projects, OpenSpec chooses where to install skills in this order.
+
+1. `--scope`
+2. `OPENSPEC_SKILLS_SCOPE`
+3. The machine's `skillsScope` setting
+
+By default, skills are installed globally unless your tool requires project skills or you enable hosted Copilot.
 
 **Output**
 
@@ -152,14 +163,32 @@ openspec update --force     # rewrite files even when they're current
 openspec update --dry-run   # list what an update would change, and change nothing
 ```
 
-Run update in a terminal to switch an existing project to global skills. Enter keeps the project skills. After the maintainer commits the removals, teammates run update in their checkouts to set up their tools. Runs without a terminal keep the current scope.
+**Which skills get updated**
 
-Update refreshes skills to match the version of OpenSpec you're running, including after a downgrade.
+Update installs the skills that match your current CLI version.
 
-- **Project-local skills:** run `openspec update` in the project. Global skills are left unchanged.
-- **Global skills:** run `openspec update` outside a project or in a project that uses global skills.
+| Where your skills are installed | Where to run `openspec update` |
+|---|---|
+| In your project | In that project |
+| Globally | Outside a project or in a project that uses global skills |
 
-If your global skills need updating, a project-local update tells you how to update them. The dry-run plan lists any planned global skill update. Set `OPENSPEC_NO_UPDATE_CHECK=1` to skip the CLI upgrade offer.
+Updating project skills leaves global skills unchanged unless you choose to switch.
+
+**Switching to global skills**
+
+Use this command to [move an existing project to global skills](../help/upgrade-to-2-1.md#switch-to-global), even after saving a project preference.
+
+```bash
+openspec init --scope global
+```
+
+If your project has its own skills and you haven't saved a preference, `openspec update` also offers this choice in a terminal. Press Enter to keep skills in the project. Automated updates keep skills where they are.
+
+**Edited global skills**
+
+OpenSpec asks before replacing or deleting global skill files you've edited or files it can't verify.
+
+Declining keeps both your global and project skills unchanged. Use `--force` to discard those edits without asking, including in scripts.
 
 **Arguments**
 
@@ -171,18 +200,15 @@ If your global skills need updating, a project-local update tells you how to upd
 
 | Flag | Effect |
 |---|---|
-| `--force` | Rewrite every configured tool's files even when they're up to date. |
-| `--dry-run` | Report every file the update would add, change, or delete, and write nothing. No CLI upgrade check, no prompts. Combine with `--force` to preview a forced update. |
-| `--json` | With `--dry-run`, print the plan as JSON. Without `--dry-run` it exits 1. |
+| `--force` | Rewrite skills even when they're up to date. Discards affected global edits without switching scope. |
+| `--dry-run` | Show what would change without writing files or asking questions. Skips the CLI upgrade check. |
+| `--json` | Print the dry-run result as JSON. Requires `--dry-run`. |
+
+Set `OPENSPEC_NO_UPDATE_CHECK=1` to skip the CLI upgrade offer.
 
 **Previewing an update**
 
-`--dry-run` plans the update a non-interactive run would make: the same code path, with every write and delete recorded instead of performed. Every file the real update would touch is listed, including:
-
-- moving OpenSpec files out of a tool's former directory (`.kimi/` to `.kimi-code/`, `.windsurf/` to `.devin/`, `.codex/` and `.agent/` to `.agents/`);
-- saving the global config when an install from before profiles gets one;
-- syncing the GitHub Copilot cloud agent files;
-- with `--force`, setting up tools found only in legacy artifacts and cleaning those artifacts up, including retired global Codex prompts.
+See which files OpenSpec would add, update or delete.
 
 ```bash
 openspec update --dry-run
@@ -194,7 +220,11 @@ openspec update --dry-run
   add     ~/.config/openspec/config.json  (openspec)
 ```
 
-`--dry-run --json` prints the same plan as one JSON document:
+The preview also shows global skills that could change if you choose to switch. Use `--dry-run --force` to preview a forced update.
+
+**JSON output**
+
+`--dry-run --json` prints the plan as one JSON document.
 
 ```json
 {
@@ -210,16 +240,57 @@ openspec update --dry-run
 
 | Field | What it holds |
 |---|---|
-| `changes[].path` | Project-relative path. A file outside the project, such as a global skill or the global config, is shown from your home directory as `~/...`, or as an absolute path when it is outside home too. |
+| `changes[].path` | Project-relative path. Files outside the project, such as the global config, use `~/...` or an absolute path outside home. |
 | `changes[].action` | `add`, `update`, or `delete`. A file whose new bytes match the old ones is not listed. |
 | `changes[].tool` | The configured tool the file belongs to, such as `claude`. Files that belong to no one tool are `openspec`: the shared skills in `.agents/skills/`, the global config, and legacy-artifact cleanup. |
-| `notes[]` | `{ code, message }` for a step a terminal user would be asked about or warned of. `legacy-tool-directories`: a move that an interactive run asks about first; `changes` lists it as made. `legacy-artifacts`: files from OpenSpec's older layout were found, such as `openspec-proposal.md` slash commands or OpenSpec marker blocks in `AGENTS.md`. Without `--force` a non-interactive update leaves them alone, so `changes` does too; `--dry-run --force` lists their cleanup. Empty for an ordinary refresh. |
-| `failures[]` | `{ tool, error }` for each tool the real update would fail on, including a write it cannot make: a directory where a file belongs, a file where a directory belongs, or a file or folder without write permission. For that tool, `changes` stops where the real update stops; the other tools are still planned. Failures the disk only reports while writing, such as running out of space, cannot be foreseen. |
+| `globalSkills` | Present only when global skills could change. See the example below. |
+| `notes[]` | `{ code, message }` for prompts and warnings. Empty for an ordinary refresh. |
+| `failures[]` | `{ tool, error }` for each problem OpenSpec can detect before writing. Other tools are still planned. |
 | `asks` | Whether an interactive update would prompt the user. Always `false` with `--force`. Excludes the CLI upgrade prompt. |
 
-Use `asks` to decide how to run the update. When it is `true`, run the update in a terminal. When it is `false`, a non-interactive update makes the changes the plan lists. Check the exit code first, because a failed dry run also reports `asks: false`.
+Check the exit code and `failures` even when `asks` is `false`.
 
-A failure before planning, such as no OpenSpec directory, still prints exactly one JSON document: the empty plan plus a `status` array with `severity`, `code` (`update_error`), and `message`. The exit code is 1.
+**Global skill changes**
+
+This part of the plan shows an update that could replace an edited global skill.
+
+```json
+{
+  "globalSkills": {
+    "write": "possible",
+    "changes": [
+      {
+        "path": "~/.agents/skills/openspec-propose/SKILL.md",
+        "action": "update",
+        "edit": "edited"
+      }
+    ]
+  }
+}
+```
+
+| Field in `globalSkills` | What it holds |
+|---|---|
+| `write` | Whether the global changes happen automatically or require a choice. |
+| `changes[]` | Each affected file's `path`, `action` and `edit` status. |
+| `toolSelectionPending` | `true` when you haven't selected your tools yet. Only shared skill files are shown. |
+
+| `write` | Meaning |
+|---|---|
+| `definite` | OpenSpec plans to make these changes automatically. |
+| `possible` | The changes depend on your answer to a prompt. |
+
+| `edit` | Meaning |
+|---|---|
+| `clean` | No edits detected, or the file is new. |
+| `edited` | The file differs from the known installed version. |
+| `unknown` | OpenSpec cannot verify whether the file has been edited. |
+
+With `--force`, both `edited` and `unknown` files can appear in a `definite` update.
+
+**Errors**
+
+A failure before planning still prints one JSON document with the empty plan and a `status` array containing `severity`, `code` (`update_error`), and `message`. The exit code is 1.
 
 **Output**
 
@@ -245,7 +316,7 @@ Tools: Claude Code
 
 An update that touches an IDE-based tool, such as Cursor or Kiro, ends with `Restart your IDE to refresh skills.`
 
-In a directory without OpenSpec, update refuses:
+Without an `openspec/` directory or a global install, update fails.
 
 ```
 ✖ Error: No OpenSpec directory found. Run 'openspec init' first.
@@ -253,8 +324,14 @@ In a directory without OpenSpec, update refuses:
 
 **Exit codes**
 
-- `0`: files updated, or everything already up to date.
-- `1`: no OpenSpec directory at the path, or the update failed.
+| Exit code | Meaning |
+|---|---|
+| `0` | Update completed, nothing needed updating, or a dry-run plan was produced. |
+| `1` | Update failed or a dry-run plan could not be produced. |
+
+If you decline a required replacement or OpenSpec can't prompt for approval, the update exits `1`.
+
+A dry run can exit `0` and still report problems in `failures`.
 
 ## openspec config
 
@@ -275,7 +352,7 @@ openspec config profile               # interactive workflow picker
 | `unset <key>` | Remove a key so its default applies. |
 | `reset` | Reset all configuration to defaults. |
 | `edit` | Open the config file in `$EDITOR`. |
-| `profile [preset]` | Configure which workflows are installed. |
+| `profile [name]` | Configure which workflows are installed. |
 
 Config is global to your machine, stored as JSON where `config path` points: `$XDG_CONFIG_HOME/openspec/config.json` if set, else `~/.config/openspec/config.json` (macOS, Linux) or `%APPDATA%\openspec\config.json` (Windows). Every subcommand accepts `--scope <scope>`, but only `global` works today. Any other scope exits 1 with `Error: Project-local config is not yet implemented`.
 
@@ -461,16 +538,16 @@ Example: export EDITOR=vim
 
 ```bash
 openspec config profile        # interactive picker (needs a terminal)
-openspec config profile core   # apply the core preset directly
+openspec config profile core   # apply the core profile directly
 ```
 
 **Arguments**
 
 | Argument | What it is |
 |---|---|
-| `preset` | Optional preset name. Only `core` exists. It selects the core workflows. |
+| `name` | Optional profile name. Only `core` exists. It selects the core workflows. |
 
-With no preset, an interactive picker shows your current workflows, lets you change them (a checkbox list), prints the diff, and inside an OpenSpec project offers to run `openspec update` for you. Outside a terminal it exits 1:
+With no name, an interactive picker shows your current workflows, lets you change them (a checkbox list), prints the diff, and inside an OpenSpec project offers to run `openspec update` for you. Outside a terminal it exits 1:
 
 ```
 Interactive mode required. Use `openspec config profile core` or set config via environment/flags.
@@ -487,7 +564,7 @@ Config updated. Run `openspec update` in your projects to apply.
 **Exit codes**
 
 - `0`: profile saved, or you kept current settings.
-- `1`: unknown preset, no terminal, or the offered `openspec update` failed.
+- `1`: unknown profile, no terminal, or the offered `openspec update` failed.
 - `130`: picker cancelled with Ctrl-C.
 
 ## openspec list
@@ -1144,6 +1221,8 @@ schema: spec-driven
 created: 2026-08-11
 ```
 
+In a project that links [presets](../customize/presets.md), the file has `preset` in place of `schema`.
+
 Artifacts (proposal, specs, design, tasks) aren't scaffolded here. You write them later, and `openspec status` tells you which one is next.
 
 **Arguments**
@@ -1158,7 +1237,8 @@ Artifacts (proposal, specs, design, tasks) aren't scaffolded here. You write the
 |---|---|
 | `--description <text>` | Also create a `README.md` in the change directory with this text. |
 | `--goal <text>` | Store a `goal:` line in `.openspec.yaml`. |
-| `--schema <name>` | Workflow schema for the change. Default: `spec-driven`, the only schema that ships. |
+| `--preset <name>` | [Preset](../customize/presets.md) for the change. Default: the first one linked in `openspec/config.yaml`. |
+| `--schema <name>` | Workflow schema for the change, with no preset. Default: `spec-driven`, the only schema that ships. Can't be combined with `--preset`. |
 | `--json` | Print the created change as JSON instead of text. |
 | `--store <id>` | Use a registered store as the OpenSpec root instead of the current project. |
 
@@ -1169,6 +1249,8 @@ Created change 'add-caching' at openspec/changes/add-caching/
 Schema: spec-driven
 Next: openspec status --change add-caching
 ```
+
+If the change uses a preset, a `Preset:` line follows `Schema:`, and the JSON below has a `preset` field in `change`.
 
 When no `openspec/` directory was found, `new change` creates one where you are and says so:
 
@@ -1212,7 +1294,7 @@ When no `openspec/` directory was found and `new change` created one, the JSON h
 **Exit codes**
 
 - `0`: change created.
-- `1`: the change already exists, or the schema is unknown.
+- `1`: the change already exists, the schema is unknown, the preset isn't linked, or `--preset` and `--schema` were combined.
 
 ## openspec status
 
@@ -1240,7 +1322,7 @@ When the project has no active changes, status prints `No active changes. Create
 |---|---|
 | `--change <id>` | The change to report on, by folder name. |
 | `--all` | Report every active change, sorted by name. Can't be combined with `--change`. |
-| `--schema <name>` | Override the schema auto-detected from `openspec/config.yaml`. An unknown name is an error. |
+| `--schema <name>` | Override the change's schema. An unknown name is an error. |
 | `--json` | Print a structured report instead of text. |
 | `--store <id>` | Use a registered store as the OpenSpec root instead of the current project. |
 
@@ -1261,6 +1343,8 @@ Progress: 2/4 artifacts complete
 
 Next: openspec instructions design --change "add-rate-limit" --json
 ```
+
+If the change uses a [preset](../customize/presets.md), a `Preset:` line follows `Schema:`, and the JSON has a `preset` field.
 
 The `Next:` line names the one command that moves the change forward, so `openspec status` is enough to pick a change back up in a fresh session. It names the next ready artifact while planning is unfinished, and `openspec instructions apply` once every planning artifact exists:
 
@@ -1357,14 +1441,15 @@ openspec instructions archive --change add-rate-limit    # inputs for archiving
 
 | Argument | What it is |
 |---|---|
-| `artifact` | An artifact id from the schema (`proposal`, `specs`, `design`, `tasks` in `spec-driven`), or the reserved words `create`, `apply`, and `archive`. With `--change` or `--schema`, `create` reads a schema artifact named `create` instead. |
+| `artifact` | An artifact id from the schema (`proposal`, `specs`, `design`, `tasks` in `spec-driven`), or the reserved words `create`, `apply`, and `archive`. With `--change`, `create` reads a schema artifact named `create` instead. |
 
 **Options**
 
 | Flag | Effect |
 |---|---|
 | `--change <id>` | The change to generate instructions for. Required, except for `create`. |
-| `--schema <name>` | Override the schema. Auto-detected from `config.yaml` otherwise. |
+| `--schema <name>` | Override the change's schema. With `create`, use no preset. |
+| `--preset <name>` | Only for `create`: the [preset](../customize/presets.md) the change will use. Default: the first one linked in `openspec/config.yaml`. Can't be combined with `--schema`. |
 | `--json` | Print a structured object instead of text. |
 | `--store <id>` | Use a registered store as the OpenSpec root instead of the current project. |
 
@@ -1415,6 +1500,8 @@ Pause if you hit blockers or need clarification.
 No project context or operation guidance configured.
 ```
 
+If the change uses a [preset](../customize/presets.md), each form includes the preset's settings. It also prints a `Preset:` line, and its JSON has a `preset` field.
+
 When required artifacts are missing, `apply` reports `### ⚠️ Blocked` and names them instead. `archive` prints the change name plus any project context and operation guidance from config. With none configured it says so and nothing more.
 
 With `--json`, each form returns one object. The artifact form starts:
@@ -1430,7 +1517,7 @@ With `--json`, each form returns one object. The artifact form starts:
 
 and continues with `outputPath`, `existingOutputPaths`, the full `instruction` and `template` strings, `dependencies`, `unlocks`, and `root`. The `apply` form carries `contextFiles`, `progress`, `tasks`, `taskTrackingConfigured`, `state` (`blocked`, `ready`, `all_done`), and `instruction`.
 
-`create` needs no change. It prints the project context, and with `--json` returns `context` (when config.yaml sets one), `root`, and the lifecycle fields below. With no OpenSpec root it exits 1 and the JSON carries `"root": null` with a `status` diagnostic.
+`create` needs no change. It prints the project context, and with `--json` returns `context` (when there is any), `root`, and the lifecycle fields below. With no OpenSpec root it exits 1 and the JSON carries `"root": null` with a `status` diagnostic.
 
 Each `tasks` entry carries `id`, `description`, `done`, `sourcePath`, and `line`. `sourcePath` is the absolute path to the tracked file that supplied the task. `line` is the task checkbox's one-based line number in that file. `description` is the task's full text: a task wrapped onto several lines comes back as one line, with a trailing `\` line break removed.
 
@@ -1476,7 +1563,7 @@ When the `lifecycle:` block is invalid, the output carries `lifecycleError` inst
 **Exit codes**
 
 - `0`: instructions printed.
-- `1`: unknown artifact, unknown change, unknown schema, or missing `--change`. Each error lists the valid values. `create` exits 1 when no OpenSpec root is found.
+- `1`: unknown artifact, unknown change, unknown schema, a preset that isn't linked, or missing `--change`. Each error lists the valid values. `create` exits 1 when no OpenSpec root is found.
 
 ## openspec lifecycle
 
@@ -1536,6 +1623,17 @@ With `--at`, the text form adds each action's instructions as `|` lines. A valid
   ]
 }
 ```
+
+In a project that links [presets](../customize/presets.md), each preset's actions follow the project's, under a `Preset:` line:
+
+```text
+Preset: strict-tdd
+
+change.apply.completed
+  1. verify-tests (auto): Run the whole test suite
+```
+
+With `--json`, a `presets` list holds each preset's `name` and its `hooks`, or its `actions` with `--at`. A preset whose actions can't be used has an `error` instead, and the command still exits 0.
 
 `actions` is `[]` for a valid hook with no triggers. An action with no `title` returns its id as the title.
 
@@ -1856,6 +1954,137 @@ openspec/schemas/my-schema/
 
 `schema.yaml` wires the selected artifacts with their dependencies. When `tasks` is included it also gets an `apply` phase that tracks `tasks.md`. Use the schema with `openspec new --schema my-schema`.
 
+## openspec preset
+
+Links [presets](../customize/presets.md) to a project.
+
+```bash
+openspec preset add strict-tdd https://github.com/acme/openspec-presets   # link a preset
+openspec preset update                                                    # move to the latest version
+openspec preset extract strict-tdd ../openspec-presets                    # make a preset from your project
+```
+
+| Subcommand | What it does |
+|---|---|
+| `add <preset...> <repo-or-path>` | Link presets from a repo or a local folder. |
+| `update [repo]` | Move linked presets to the latest commit of their repos. |
+| `extract <preset> <path>` | Move a project's setup into a new preset. |
+
+In a repo that selects a store with `store:`, these commands change the store's config.
+
+### openspec preset add
+
+Links presets in `openspec/config.yaml`.
+
+```bash
+openspec preset add strict-tdd lightweight-tdd https://github.com/acme/openspec-presets
+```
+
+**Arguments**
+
+| Argument | What it is |
+|---|---|
+| `preset` | The name of a preset. Give one or more. |
+| `repo-or-path` | The preset collection: the URL of a git repo, or the path of a folder on your machine. |
+
+A repo is linked at the latest commit on its default branch. If the project already links that repo, its commit stays the same. To link a preset that's newer than that commit, run [`openspec preset update`](#openspec-preset-update) first.
+
+A folder is linked by the kind of path you give. A relative path is saved as the folder's path from the folder that holds `config.yaml`, and an absolute path is saved as it is.
+
+If a preset is already linked from a local folder, adding it from a repo replaces that link. Otherwise, linking a second preset with the same name is an error.
+
+**Output**
+
+```
+Linked strict-tdd, lightweight-tdd from https://github.com/acme/openspec-presets at 3f9c2e1a7b5d4c0e9f8a1b2c3d4e5f6a7b8c9d0e.
+New changes now use the preset strict-tdd instead of the schema spec-driven.
+```
+
+**Exit codes**
+
+- `0`: the presets are linked.
+- `1`: a preset couldn't be downloaded or used, or its name is taken. `config.yaml` is unchanged.
+
+### openspec preset update
+
+Moves linked presets to the latest commit on their repo's default branch.
+
+```bash
+openspec preset update                                          # every linked repo
+openspec preset update https://github.com/acme/openspec-presets # one repo
+```
+
+Presets linked from a local folder stay as they are. [`openspec update`](#openspec-update) doesn't update presets.
+
+**Output**
+
+What changed in the linked presets and their schemas, in Markdown. The heading names only the presets that changed:
+
+````
+Updated https://github.com/acme/openspec-presets
+from 3f9c2e1a7b5d4c0e9f8a1b2c3d4e5f6a7b8c9d0e
+to b7d1f0c25e8a4936d0c1b2a3f4e5d6c7b8a90123
+
+Changes to strict-tdd:
+
+```diff
+diff --git old/presets/strict-tdd.yaml new/presets/strict-tdd.yaml
+index 0b9d9f4..0f1c7aa 100644
+--- old/presets/strict-tdd.yaml
++++ new/presets/strict-tdd.yaml
+@@ -2,4 +2,4 @@ schema: spec-driven
+ 
+ rules:
+   tasks:
+-    - Write a failing test first
++    - Write a failing test before each implementation task
+```
+````
+
+**Exit codes**
+
+- `0`: the presets are up to date.
+- `1`: a repo couldn't be reached, or its latest version of a preset can't be used. `config.yaml` is unchanged.
+
+### openspec preset extract
+
+Moves a project's setup into a new preset, and links the preset.
+
+```bash
+openspec preset extract strict-tdd ../openspec-presets
+```
+
+**Arguments**
+
+| Argument | What it is |
+|---|---|
+| `preset` | A name for the preset, in kebab-case. |
+| `path` | The preset collection's folder. OpenSpec creates it if it doesn't exist. |
+
+| Part of the setup | What happens |
+|---|---|
+| `rules`, `operations`, `lifecycle` | Moved to the preset. |
+| The default schema | Moved to the preset collection if it's in `openspec/schemas/`, or copied if it's in your machine-wide folder. |
+| `context`, other schemas | Stay in the project. |
+| Changes in progress | Those that use the default schema switch to the preset. |
+
+**Output**
+
+```
+Created the preset strict-tdd: /Users/you/openspec-presets/presets/strict-tdd.yaml
+Changes that now use it: add-login
+
+The preset is linked by its path, which works only on this machine. Once you push /Users/you/openspec-presets to a git repo, link it from there:
+  openspec preset add strict-tdd <repo>
+```
+
+Changes that don't switch lose the moved settings. OpenSpec lists them in a warning.
+
+**Exit codes**
+
+- `0`: the preset is created and linked.
+- `1`: the preset's name or schema is taken, or the project's config isn't valid. Nothing is changed.
+
 ## openspec store
 
 Creates and manages stores: standalone OpenSpec repos registered on your machine.
@@ -1873,6 +2102,8 @@ Registrations live in a per-machine registry: `~/.local/share/openspec/stores/re
 | `setup [id]` | Create a store folder and register it. |
 | `register [path]` | Register an existing store folder. |
 | `unregister <id>` | Forget the registration. The folder stays on disk. |
+| `bind <path>` | Bind a store checkout to this project. |
+| `unbind` | Unbind the store checkout without deleting files. |
 | `remove <id>` | Forget the registration and delete the folder. |
 | `list` (alias `ls`) | List registered stores. |
 | `doctor [id]` | Check registration, metadata, and Git state for registered stores. |
@@ -1996,6 +2227,95 @@ openspec store unregister design-system
 Unregistered store: design-system
 Files kept at: /Users/you/stores/design-system
 ```
+
+### openspec store bind
+
+Records the store checkout this project directory uses.
+
+```bash
+openspec store bind openspec/.local/team-plans
+```
+
+The project's `openspec/config.yaml` must declare the store with [`checkout: dedicated`](configuration/config-yaml.md#store). Run it from the project root or any subfolder.
+
+**Arguments**
+
+| Argument | Meaning |
+|---|---|
+| `path` | A checkout of the declared store. A relative path resolves from the current directory. |
+
+**Options**
+
+| Flag | Effect |
+|---|---|
+| `--json` | Print the result as JSON. |
+
+The binding is stored locally in `openspec/.local/store-checkout.yaml`.
+
+**Output**
+
+```
+Bound store 'team-plans' for /Users/you/work/web-app to /Users/you/work/web-app/openspec/.local/team-plans
+Binding file: /Users/you/work/web-app/openspec/.local/store-checkout.yaml
+```
+
+```json
+{
+  "store": "team-plans",
+  "project": "/Users/you/work/web-app",
+  "path": "/Users/you/work/web-app/openspec/.local/team-plans",
+  "binding": "/Users/you/work/web-app/openspec/.local/store-checkout.yaml",
+  "changed": true,
+  "status": []
+}
+```
+
+Binding the same path again exits 0 with `"changed": false`.
+
+**Failures**
+
+Each failure exits 1 and writes no binding.
+
+| Code | Cause |
+|---|---|
+| `store_bind_no_project` | No `openspec/` project above the current directory. |
+| `store_bind_not_dedicated` | The project doesn't declare a store with `checkout: dedicated`. |
+| `store_bind_not_a_pointer_project` | The project has its own `specs/` or `changes/` folders. |
+| `store_bind_not_a_checkout` | `path` doesn't exist, or isn't a healthy OpenSpec root whose `.openspec-store/store.yaml` names the declared store. |
+| `store_bind_registered_checkout` | `path` is the registered checkout of the store. |
+| `store_bind_already_bound` | The project already has a binding to another path, or one that can't be read. Run `openspec store unbind` first. |
+| `store_checkout_project_mismatch` | The command ran in a Git checkout nested inside the project. |
+
+### openspec store unbind
+
+Unbinds the store checkout from this project without deleting any files.
+
+```bash
+openspec store unbind
+```
+
+**Options**
+
+| Flag | Effect |
+|---|---|
+| `--json` | Print the result as JSON. |
+
+**Output**
+
+```
+Removed the store checkout binding for /Users/you/work/web-app. The checkout at /Users/you/work/web-app/openspec/.local/team-plans was not deleted.
+```
+
+```json
+{
+  "project": "/Users/you/work/web-app",
+  "path": "/Users/you/work/web-app/openspec/.local/team-plans",
+  "removed": true,
+  "status": []
+}
+```
+
+With no binding, it exits 0 and prints `No store checkout binding for <project>.`
 
 ### openspec store remove
 
@@ -2138,10 +2458,21 @@ References
 }
 ```
 
+In a project with a [dedicated store checkout](../multi-repo/stores.md#using-stores-with-git-worktrees), `doctor` shows the checkout and binding file. The JSON `root` includes `binding`:
+
+```
+Root
+  Location: /Users/you/work/web-app/openspec/.local/team-plans
+  OpenSpec root: ok
+  Store: team-plans (metadata ok)
+  Bound checkout: /Users/you/work/web-app/openspec/.local/team-plans
+  Binding file: /Users/you/work/web-app/openspec/.local/store-checkout.yaml
+```
+
 **Exit codes**
 
 - `0`: the report printed, including when it lists issues.
-- `1`: no root resolved (no `openspec/` above your cwd and no `--store`), or an unknown `--store` id.
+- `1`: no root resolved (no `openspec/` above your cwd and no `--store`), an unknown `--store` id, or a dedicated project with no usable binding.
 
 ## openspec context
 
